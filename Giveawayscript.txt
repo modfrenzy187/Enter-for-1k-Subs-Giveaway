@@ -1,0 +1,141 @@
+https://github.com/modfrenzy187/Enter-for-1k-Subs-Giveaway.git
+
+const express = require('express');
+const sqlite3 = require('sqlite3').verbose();
+const path = require('path');
+
+const app = express();
+const PORT = 3000;
+
+// Body parser middleware to handle form submissions
+app.use(express.urlencoded({ extended: true }));
+
+// Helper function to prevent XSS vulnerability
+function escapeHtml(text) {
+    if (!text) return '';
+    return text
+        .toString()
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+
+// Initialize SQLite database
+const db = new sqlite3.Database('./data.db', (err) => {
+    if (err) console.error('Database connection error:', err);
+    else console.log('Connected to SQLite database.');
+});
+
+// Create table if it doesn't exist
+db.run(`
+    CREATE TABLE IF NOT EXISTS entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        option TEXT NOT NULL
+    )
+`);
+
+// Route to handle rendering the page and table
+app.get('/', (req, res) => {
+    db.all('SELECT id, name, option FROM entries ORDER BY id DESC', [], (err, rows) => {
+        if (err) {
+            return res.status(500).send('Database read error');
+        }
+
+        // Render table rows dynamically from data
+        const tableRows = rows.length > 0 
+            ? rows.map(row => `
+                <tr>
+                    <td>${row.id}</td>
+                    <td>${escapeHtml(row.name)}</td>
+                    <td>${escapeHtml(row.option)}</td>
+                </tr>
+            `).join('')
+            : `<tr><td colspan="3" style="text-align: center;">No entries submitted yet.</td></tr>`;
+
+        // Output single inline HTML page
+        res.send(`
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Server Selection Entry</title>
+                <style>
+                    body { font-family: Arial, sans-serif; max-width: 650px; margin: 40px auto; padding: 0 20px; line-height: 1.6; }
+                    .card { background: #f9f9f9; padding: 20px; border-radius: 8px; border: 1px solid #ddd; margin-bottom: 30px; }
+                    .header-flex { display: flex; justify-content: space-between; align-items: center; }
+                    .form-group { margin-bottom: 15px; }
+                    label { display: block; margin-bottom: 5px; font-weight: bold; }
+                    input[type="text"], select { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+                    button { background: #007bff; color: white; padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; }
+                    button:hover { background: #0056b3; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                    th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+                    th { background-color: #f2f2f2; }
+                </style>
+            </head>
+            <body>
+                <div class="card">
+                    <div class="header-flex">
+                        <h2>Submit New Entry</h2>
+                    </div>
+                    <form action="/submit" method="POST">
+                        <div class="form-group">
+                            <label for="name">Name:</label>
+                            <input type="text" id="name" name="name" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="option">Server Option:</label>
+                            <select id="option" name="option" required>
+                                <option value="">-- Select an Option --</option>
+                                <option value="Production">Production</option>
+                                <option value="Staging">Staging</option>
+                                <option value="Development">Development</option>
+                            </select>
+                        </div>
+                        <button type="submit">Submit Entry</button>
+                    </form>
+                </div>
+
+                <h3>Submitted Entries</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Option</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${tableRows}
+                    </tbody>
+                </table>
+            </body>
+            </html>
+        `);
+    });
+});
+
+// Route to handle form submissions
+app.post('/submit', (req, res) => {
+    const { name, option } = req.body;
+    
+    if (!name || !option) {
+        return res.status(400).send('Missing name or option fields');
+    }
+
+    db.run('INSERT INTO entries (name, option) VALUES (?, ?)', [name, option], (err) => {
+        if (err) {
+            console.error(err.message);
+            return res.status(500).send('Database write error');
+        }
+        res.redirect('/');
+    });
+});
+
+app.listen(PORT, () => {
+    console.log(`Server is running on http://localhost:${PORT}`);
+});
